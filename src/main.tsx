@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { version } from "../package.json";
-import icon from "../packaging/icon.svg";
+import icon from "../packaging/icon.svg?no-inline";
 import "./style.css";
 
 type Link = { uri: string; name: string };
