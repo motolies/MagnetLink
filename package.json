@@ -1,0 +1,36 @@
+{
+  "name": "magnetlink",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@11.20.0",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "vite --host 127.0.0.1 --strictPort --port 1420",
+    "build": "node scripts/dev.mjs build",
+    "build:web": "vite build",
+    "check": "biome check src scripts && tsc --noEmit && node --test scripts/*.test.mjs && swift -suppress-warnings scripts/signing-identity.swift self-test && cd src-tauri && cargo fmt --check && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings",
+    "release:prepare": "node scripts/release.mjs prepare",
+    "release:check": "node scripts/release.mjs check",
+    "release:tag": "node scripts/release.mjs tag",
+    "release:macos": "node scripts/release.mjs macos",
+    "signing:setup": "swift -suppress-warnings scripts/signing-identity.swift create",
+    "signing:status": "swift -suppress-warnings scripts/signing-identity.swift status",
+    "signing:export": "swift -suppress-warnings scripts/signing-identity.swift export",
+    "signing:import": "swift -suppress-warnings scripts/signing-identity.swift import",
+    "signing:verify-backup": "swift -suppress-warnings scripts/signing-identity.swift verify-backup"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.12.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.3",
+    "@tauri-apps/cli": "2.12.4",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5"
+  }
+}

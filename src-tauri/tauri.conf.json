@@ -1,0 +1,30 @@
+{
+  "productName": "MagnetLink",
+  "identifier": "kr.hvy.magnetlink",
+  "version": "0.1.0",
+  "build": {
+    "beforeDevCommand": "pnpm dev:web",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "pnpm build:web",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "MagnetLink",
+        "width": 650, "height": 450, "minWidth": 500, "minHeight": 350,
+        "alwaysOnTop": true, "visible": false
+      }
+    ],
+    "security": {
+      "capabilities": [{"identifier":"main-window","windows":["main"],"permissions":["core:event:allow-listen","core:event:allow-unlisten"]}],
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app","dmg"],
+    "icon": ["icons/icon.icns","icons/icon.png"],
+    "macOS": {"infoPlist":"Release.plist","minimumSystemVersion":"15.0","signingIdentity":"-"}
+  }
+}

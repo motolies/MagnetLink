@@ -1,0 +1,157 @@
+:root {
+	color-scheme: light dark;
+	font:
+		13px -apple-system,
+		BlinkMacSystemFont,
+		sans-serif;
+	color: light-dark(#202127, #f5f5f7);
+	--muted: light-dark(#646671, #aeafb8);
+	--line: light-dark(#dedee3, #414147);
+	--bar: light-dark(#f6f6f8, #27272a);
+	--blue: light-dark(#0064da, #6eb3ff);
+}
+#root {
+	height: 100vh;
+	display: grid;
+	grid-template-rows: 53px minmax(0, 1fr) 33px;
+	user-select: none;
+	background: light-dark(white, #1c1c1e);
+}
+header,
+footer,
+li,
+label {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+}
+header,
+footer {
+	padding: 0 17px;
+	background: var(--bar);
+}
+header {
+	border-bottom: 1px solid var(--line);
+}
+footer {
+	border-top: 1px solid var(--line);
+	justify-content: space-between;
+	color: var(--muted);
+	font-size: 12px;
+}
+label {
+	margin-left: auto;
+	gap: 5px;
+}
+input {
+	margin: 0;
+	accent-color: #076de7;
+}
+button {
+	font: inherit;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	padding: 5px 12px;
+	background: light-dark(white, #414146);
+	color: inherit;
+	box-shadow: 0 1px 2px #0001;
+}
+li button {
+	padding: 4px 9px;
+	color: var(--blue);
+	background: var(--bar);
+	box-shadow: none;
+	border-color: transparent;
+}
+button.primary {
+	background: #066ae0;
+	color: white;
+	border-color: transparent;
+}
+button:disabled {
+	opacity: 0.45;
+}
+button:enabled:hover {
+	filter: brightness(0.91);
+}
+button:enabled:active {
+	transform: translateY(1px);
+}
+:focus-visible {
+	outline: 3px solid var(--blue);
+	outline-offset: 2px;
+}
+main {
+	overflow: auto;
+}
+section {
+	height: 100%;
+	display: grid;
+	justify-items: center;
+	align-content: center;
+	text-align: center;
+}
+h1 {
+	font-size: 17px;
+	margin: 10px 0 6px;
+}
+p {
+	margin: 0;
+	color: var(--muted);
+	line-height: 1.6;
+}
+ol {
+	margin: 0;
+	padding: 0 16px;
+}
+li {
+	padding: 13px 0;
+	border-bottom: 1px solid var(--line);
+	gap: 6px;
+}
+li span {
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+	min-width: 26px;
+	text-align: center;
+}
+li div {
+	min-width: 0;
+	flex: 1;
+	margin: 0 10px 0 5px;
+}
+strong,
+small {
+	display: block;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+strong {
+	font-size: 14px;
+	font-weight: 550;
+}
+small {
+	font:
+		12px Menlo,
+		monospace;
+	margin-top: 5px;
+	color: var(--muted);
+}
+
+.delete {
+	color: light-dark(#bb2934, #ff8589);
+	background: transparent;
+}
+output:not(:empty) {
+	position: fixed;
+	bottom: 46px;
+	left: 50%;
+	transform: translateX(-50%);
+	padding: 9px 16px;
+	background: light-dark(#28282e, #eee);
+	color: light-dark(white, #181818);
+	border-radius: 18px;
+	box-shadow: 0 3px 12px #0002;
+	pointer-events: none;
+}
