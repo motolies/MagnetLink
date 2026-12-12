@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { cleanArtifacts } from "./artifacts.mjs";
 
 function run(program, args, options = {}) {
 	return execFileSync(program, args, { encoding: "utf8", ...options })?.trim();
@@ -184,7 +185,7 @@ export function verifyDmg(run, dmg, expected, scratch, appInfo) {
 }
 
 // 검증 중에는 최종 경로를 노출하지 않고 성공 시 한 번만 이동한다.
-function packageMacos(info) {
+function packageMacos(info, keepArtifacts) {
 	assert.equal(process.arch, "arm64");
 	const dir = path.resolve("target/prod");
 	const output = path.resolve("release", info.tag);
@@ -258,7 +259,7 @@ function packageMacos(info) {
 		assert.equal(cleanHead(run, "."), info.commit);
 		checkTag(run, ".", info.version);
 		assert(!fs.existsSync(output));
-		fs.renameSync(stage, output);
+		publish(stage, output, keepArtifacts);
 		console.log(output);
 	} finally {
 		fs.closeSync(lock);
@@ -268,7 +269,27 @@ function packageMacos(info) {
 	}
 }
 
-function main(command, next) {
+// 최종 이동이 성공한 뒤에만 정리하고 캐시 정리 오류는 경고로 남긴다.
+export function publish(stage, output, keepArtifacts, clean = cleanArtifacts) {
+	fs.renameSync(stage, output);
+	if (keepArtifacts) return;
+	try {
+		clean();
+	} catch (error) {
+		console.warn("릴리즈 후 캐시 정리 실패", error.message);
+	}
+}
+
+function main(command, next, ...rest) {
+	if (
+		rest.length ||
+		(command !== "prepare" &&
+			next !== undefined &&
+			!(command === "macos" && next === "--keep-artifacts"))
+	)
+		throw new Error(
+			"명령 인자를 확인하세요. 캐시 보존은 release:macos --keep-artifacts로 지정합니다.",
+		);
 	if (command === "prepare") {
 		assert(next, "버전을 입력하세요.");
 		console.log(versions(next));
@@ -283,7 +304,11 @@ function main(command, next) {
 	}
 	const tag = checkTag(run, ".", version);
 	const identity = checkIdentity(run, ".");
-	if (command === "macos") packageMacos({ version, commit, tag, identity });
+	if (command === "macos")
+		packageMacos(
+			{ version, commit, tag, identity },
+			next === "--keep-artifacts",
+		);
 	else if (command === "check") console.log(tag, commit, identity.sha256);
 	else throw new Error("지원하지 않는 명령입니다.");
 }
