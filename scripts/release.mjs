@@ -683,6 +683,40 @@ function createDraft(ctx, info, repository) {
 	}
 }
 
+/** 다음 확인까지 현재 스레드를 멈춘다. */
+function pause(milliseconds) {
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+/**
+ * 최신 릴리스 주소가 로컬 파일과 같은 내용을 내놓는지 본다. 게시 직후 수십 초 동안 직전 릴리스를 가리키거나
+ * 404로 답할 수 있어(v0.1.2·v0.1.3 게시에서 관찰) 10초 간격으로 다시 받는다. 끝까지 받지 못하면 그 오류를 올린다.
+ */
+function servesLatest(ctx, url, local) {
+	const attempts = ctx.attempts ?? 13;
+	for (let attempt = 1; ; attempt += 1) {
+		let failure;
+		try {
+			const body = ctx.run("curl", ["-fsSL", url], {
+				cwd: ctx.root,
+				stdio: "pipe",
+			});
+			if (body.trim() === local.trim()) return true;
+		} catch (error) {
+			failure = error;
+		}
+		if (attempt >= attempts) {
+			if (failure) throw failure;
+			return false;
+		}
+		if (attempt === 1)
+			console.error(
+				"최신 주소가 아직 새 릴리스를 내놓지 않아 다시 확인합니다(최대 2분).",
+			);
+		(ctx.wait ?? pause)(10_000);
+	}
+}
+
 /**
  * 만들어 둔 릴리스를 GitHub에 게시한다. 확정 지점은 초안을 게시로 바꾸는 한 번뿐이다.
  * 매번 원격 상태를 읽어 끝난 일을 건너뛰므로 어디서 실패했든 같은 명령으로 이어진다.
@@ -798,7 +832,7 @@ export function publishRelease(ctx, info) {
 	for (const name of ["SHA256SUMS", UPDATE_MANIFEST]) {
 		const url = `https://github.com/${repository}/releases/latest/download/${name}`;
 		const local = fs.readFileSync(path.join(root, relative, name), "utf8");
-		if (run("curl", ["-fsSL", url], { cwd: root }).trim() !== local.trim())
+		if (!servesLatest(ctx, url, local))
 			throw new Error(`The latest release does not serve ${relative}/${name}.`);
 	}
 	const record = {

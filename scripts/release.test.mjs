@@ -465,12 +465,21 @@ function fakeCurl(remote, args) {
 	assert(args[1].startsWith(base));
 	failAfter(remote, "curl");
 	assert.equal(remote.release.isDraft, false);
+	// 게시 직후의 최신 주소 지연: 한동안 404이거나 직전 릴리스의 내용을 내놓는다.
+	if (remote.missing > 0) {
+		remote.missing -= 1;
+		throw new Error("curl: (22) The requested URL returned error: 404");
+	}
+	if (remote.stale > 0) {
+		remote.stale -= 1;
+		return "older release";
+	}
 	const name = args[1].slice(base.length);
 	return remote.latest?.[name] ?? remote.release.bodies[name];
 }
 
-/** 게시를 한 번 실행해 결과나 오류와, 원격 쓰기·내려받기 확인의 순서를 돌려준다. */
-function publish(root, remote, dryRun = false) {
+/** 게시를 한 번 실행해 결과나 오류와, 원격 쓰기·내려받기 확인의 순서를 돌려준다. 기본은 재시도 없이 한 번만 확인한다. */
+function publish(root, remote, dryRun = false, options = {}) {
 	const steps = [];
 	const run = (program, args, options) => {
 		assert.equal(options.cwd, root);
@@ -488,7 +497,8 @@ function publish(root, remote, dryRun = false) {
 	};
 	const info = { version: "1.2.3", tag: TAG, commit: COMMIT, dryRun };
 	try {
-		return { steps, result: publishRelease({ root, run }, info) };
+		const ctx = { root, run, attempts: 1, ...options };
+		return { steps, result: publishRelease(ctx, info) };
 	} catch (error) {
 		return { steps, error };
 	}
@@ -638,6 +648,36 @@ test("최신 주소에서 받은 파일이 다르면 기록하지 않는다", (t
 			publish(root, remote).error.message,
 			new RegExp(`does not serve release/v1\\.2\\.3/${name}`),
 		);
+		assert(!recorded(folder));
+	}
+});
+
+test("최신 주소가 잠깐 404이거나 직전 릴리스를 내놓아도 기다렸다가 기록", (t) => {
+	const { root, folder, remote } = publishable(t);
+	t.mock.method(console, "error", () => {});
+	const waits = [];
+	remote.missing = 1;
+	remote.stale = 2;
+	const options = { attempts: 5, wait: (ms) => waits.push(ms) };
+	const { error, steps } = publish(root, remote, false, options);
+	assert.ifError(error);
+	assert.deepEqual(waits, [10_000, 10_000, 10_000]);
+	assert.equal(steps.filter((step) => step === "curl").length, 5);
+	assert(recorded(folder));
+});
+
+test("최신 주소가 끝까지 새 릴리스를 내놓지 않으면 기록하지 않고 실패", (t) => {
+	t.mock.method(console, "error", () => {});
+	for (const [state, expected] of [
+		[{ stale: 99 }, /does not serve/],
+		[{ missing: 99 }, /404/],
+	]) {
+		const { root, folder, remote } = publishable(t);
+		const waits = [];
+		const options = { attempts: 3, wait: (ms) => waits.push(ms) };
+		const failed = publish(root, { ...remote, ...state }, false, options);
+		assert.match(failed.error.message, expected);
+		assert.equal(waits.length, 2);
 		assert(!recorded(folder));
 	}
 });
