@@ -63,6 +63,16 @@ li button {
 	box-shadow: none;
 	border-color: transparent;
 }
+footer button {
+	margin-right: -6px;
+	padding: 3px 6px;
+	border: 0;
+	background: none;
+	box-shadow: none;
+}
+footer button.ready {
+	color: var(--blue);
+}
 button.primary {
 	background: #066ae0;
 	color: white;

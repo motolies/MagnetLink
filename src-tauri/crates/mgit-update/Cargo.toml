@@ -1,0 +1,31 @@
+# mGit의 crates/mgit-update를 복사한 것이다. src·tests는 원본과 바이트가 같아야 하며, 이 파일만 워크스페이스 상속을 값으로 풀었다.
+# 복사 기준: mGit 커밋 506ad90(받아 두고 재시작·종료 때 적용). 대조: diff -r <mGit>/crates/mgit-update/src src-tauri/crates/mgit-update/src
+[package]
+name = "mgit-update"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT"
+publish = false
+description = "코드 서명으로 검증하는 macOS 앱 번들 업데이트 (안내 파일 확인·받기·검증·준비·적용, Tauri 와 무관)"
+
+[dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "charset", "http2"] }
+semver = { version = "1", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "process", "io-util", "sync", "macros", "time", "fs"] }
+tracing = "0.1"
+
+[dev-dependencies]
+httpmock = "0.9.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"

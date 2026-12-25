@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import <os/log.h>
 
 // 전체 화면에서는 위치를 유지하고, 제목 표시줄을 잡을 수 없을 때만 복구한다.
 void placeWindow(NSWindow *window, bool initial) {
@@ -49,4 +50,20 @@ bool copyText(const unsigned char *bytes, size_t length) {
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     [board clearContents];
     return [board setString:text forType:NSPasteboardTypeString];
+}
+
+// 릴리스 스크립트가 넣은 불리언 표시만 인정한다. 문자열 "true"나 숫자 1은 공식 빌드가 아니다.
+bool officialBuild(void) {
+    id flag = [NSBundle.mainBundle objectForInfoDictionaryKey:@"MagnetLinkOfficialBuild"];
+    return flag && CFGetTypeID((__bridge CFTypeRef)flag) == CFBooleanGetTypeID() && [flag boolValue];
+}
+
+// UTF-8 글을 통합 로그에 남긴다. NSLog의 인자는 <private>로 가려지므로 os_log에 공개 표시를 주어 적는다.
+// 읽을 때: /usr/bin/log show --last 10m --predicate 'subsystem == "kr.hvy.magnetlink"'
+void logMessage(const unsigned char *bytes, size_t length) {
+    static os_log_t log;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ log = os_log_create("kr.hvy.magnetlink", "update"); });
+    NSString *text = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
+    os_log(log, "%{public}@", text);
 }

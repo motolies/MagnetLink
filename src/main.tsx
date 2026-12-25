@@ -7,7 +7,27 @@ import icon from "../packaging/icon.svg?no-inline";
 import "./style.css";
 
 type Link = { uri: string; name: string };
+type UpdateStatus =
+	| { type: "disabled" | "idle" | "checking" }
+	| { type: "downloading" | "blocked"; version: string }
+	| { type: "ready"; version: string; notes: string }
+	| { type: "failed"; message: string };
+type UpdateInfo = { currentVersion: string; status: UpdateStatus };
 const desktop = isTauri();
+
+// 수동 확인을 마친 상태를 사용자에게 알릴 문구로 바꾼다.
+function checkResult(status: UpdateStatus) {
+	switch (status.type) {
+		case "ready":
+			return `${status.version} 버전을 받았습니다. 다시 시작하거나 앱을 닫으면 적용됩니다.`;
+		case "blocked":
+			return `${status.version} 버전은 직접 설치해야 합니다.`;
+		case "failed":
+			return status.message;
+		default:
+			return "최신 버전입니다.";
+	}
+}
 
 function App() {
 	const [links, setLinks] = useState<Link[]>([]);
@@ -17,11 +37,14 @@ function App() {
 	const list = useRef<HTMLOListElement>(null);
 	const previous = useRef(new Set<string>());
 	const request = useRef(0);
+	const [update, setUpdate] = useState<UpdateInfo | null>(null);
+	const [checking, setChecking] = useState(false);
+	const restartUntil = useRef(0);
 
-	const toast = useCallback((text: string) => {
+	const toast = useCallback((text: string, duration = 2000) => {
 		window.clearTimeout(timer.current);
 		setMessage(text);
-		timer.current = window.setTimeout(() => setMessage(""), 2000);
+		timer.current = window.setTimeout(() => setMessage(""), duration);
 	}, []);
 
 	const refresh = useCallback(async () => {
@@ -47,6 +70,21 @@ function App() {
 			window.clearTimeout(timer.current);
 		};
 	}, [toast, refresh]);
+
+	// 구독한 뒤 처음 상태를 읽는다. 그 사이에 온 알림이 더 새것이므로 덮어쓰지 않는다.
+	useEffect(() => {
+		if (!desktop) return;
+		const subscription = listen<UpdateInfo>("update-changed", (event) =>
+			setUpdate(event.payload),
+		);
+		subscription
+			.then(() => invoke<UpdateInfo>("update_status"))
+			.then((info) => setUpdate((current) => current ?? info))
+			.catch((e) => console.error("업데이트 상태를 읽지 못했습니다.", e));
+		return () => {
+			subscription.then((stop) => stop());
+		};
+	}, []);
 
 	useEffect(() => {
 		const last = links.at(-1);
@@ -89,6 +127,60 @@ function App() {
 		} catch {
 			toast("창 고정 설정을 변경하지 못했습니다.");
 		}
+	}
+
+	// 지금 확인하고, 새 버전이 있으면 받은 결과까지 알린다.
+	async function checkUpdate() {
+		setChecking(true);
+		try {
+			const info = await invoke<UpdateInfo>("update_check");
+			setUpdate(info);
+			toast(checkResult(info.status));
+		} catch {
+			toast("업데이트를 확인하지 못했습니다.");
+		} finally {
+			setChecking(false);
+		}
+	}
+
+	// 링크는 메모리에만 있으므로 남아 있으면 5초 안에 한 번 더 눌러야 다시 시작한다.
+	async function restart() {
+		if (links.length && Date.now() > restartUntil.current) {
+			restartUntil.current = Date.now() + 5000;
+			toast("수집한 링크가 사라집니다. 한 번 더 누르면 다시 시작합니다.", 5000);
+			return;
+		}
+		restartUntil.current = 0;
+		try {
+			await invoke("update_restart");
+		} catch (e) {
+			toast(typeof e === "string" ? e : "다시 시작하지 못했습니다.");
+		}
+	}
+
+	// 하단 오른쪽의 버전 자리에 업데이트 상태에 맞는 글자나 단추를 만든다.
+	function versionSlot() {
+		const status = update?.status;
+		const label = `v${update?.currentVersion ?? version}`;
+		if (!status || status.type === "disabled") return <span>{label}</span>;
+		if (status.type === "blocked")
+			return <span>{status.version} 직접 설치 필요</span>;
+		if (status.type === "ready")
+			return (
+				<button type="button" className="ready" onClick={restart}>
+					다시 시작하면 {status.version}
+				</button>
+			);
+		return (
+			<button
+				type="button"
+				title="업데이트 확인"
+				disabled={checking}
+				onClick={checkUpdate}
+			>
+				{label}
+			</button>
+		);
 	}
 
 	return (
@@ -162,7 +254,7 @@ function App() {
 				<span>
 					총 <b>{links.length}</b>개 링크
 				</span>
-				<span>v{version}</span>
+				{versionSlot()}
 			</footer>
 			<output>{message}</output>
 		</>

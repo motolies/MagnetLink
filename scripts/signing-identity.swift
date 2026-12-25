@@ -1,11 +1,12 @@
 #!/usr/bin/env -S swift -suppress-warnings
-// MagnetLink 전용 코드 서명 identity를 생성·검사·백업·복원한다. 암호와 개인 키는 출력하지 않는다.
+// 여러 앱이 함께 쓰는 통일 코드 서명 identity(motolies)를 생성·검사·백업·복원한다. 암호와 개인 키는 출력하지 않는다.
+// 키체인에 남은 옛 MagnetLink 인증서와 그 백업은 이 도구가 다루지 않는다.
 import CryptoKit
 import Darwin
 import Foundation
 import Security
 
-let commonName = "MagnetLink"
+let commonName = "motolies"
 let schemaVersion = 1
 let fm = FileManager.default
 let root = URL(fileURLWithPath: #filePath).standardizedFileURL.deletingLastPathComponent().deletingLastPathComponent()
@@ -76,7 +77,7 @@ func publicJSON<T: Encodable>(_ value: T) throws -> Data {
 }
 /// 고정된 이름과 지문 형식을 검사한다. 이름에 포함되는 다른 인증서는 허용하지 않는다.
 func validateMetadata(_ metadata: IdentityMetadata) throws {
-    try require(metadata.schemaVersion == schemaVersion && metadata.commonName == commonName, "MagnetLink 서명 메타데이터가 아닙니다")
+    try require(metadata.schemaVersion == schemaVersion && metadata.commonName == commonName, "\(commonName) 서명 메타데이터가 아닙니다")
     let hex = CharacterSet(charactersIn: "0123456789ABCDEF")
     try require(metadata.sha1.count == 40 && metadata.sha1.unicodeScalars.allSatisfy(hex.contains), "SHA-1 지문 형식이 올바르지 않습니다")
     try require(metadata.sha256.count == 64 && metadata.sha256.unicodeScalars.allSatisfy(hex.contains), "SHA-256 지문 형식이 올바르지 않습니다")
@@ -97,7 +98,7 @@ func matches(_ left: IdentityMetadata, _ right: IdentityMetadata) -> Bool {
 func metadataOf(_ certificate: SecCertificate) throws -> IdentityMetadata {
     var name: CFString?
     try check(SecCertificateCopyCommonName(certificate, &name), "인증서 이름 조회")
-    try require(name as String? == commonName, "인증서 CN이 정확히 MagnetLink이 아닙니다")
+    try require(name as String? == commonName, "인증서 CN이 다릅니다(필요한 이름: \(commonName))")
     let data = SecCertificateCopyData(certificate) as Data
     var error: Unmanaged<CFError>?
     guard let values = SecCertificateCopyValues(certificate, [kSecOIDX509V1ValidityNotAfter] as CFArray, &error) as? [String: Any],
@@ -123,7 +124,7 @@ func openKeychain(_ path: String) throws -> SecKeychain {
     try check(SecKeychainGetStatus(keychain, &status), "키체인 상태 조회")
     return keychain
 }
-/// 이름이 정확히 MagnetLink인 identity만 조회하고 같은 인증서의 중복 결과는 합친다.
+/// 이름이 정확히 commonName인 identity만 조회하고 같은 인증서의 중복 결과는 합친다.
 func findIdentities(_ keychain: SecKeychain) throws -> [IdentityEntry] {
     let query: [CFString: Any] = [kSecClass: kSecClassIdentity, kSecMatchLimit: kSecMatchLimitAll,
         kSecReturnRef: true, kSecMatchSearchList: [keychain]]
@@ -229,7 +230,7 @@ func runPublic(_ executable: String, _ arguments: [String], label: String) throw
 func newBundle(_ proposed: URL?, suffix: String) throws -> URL {
     try secureDirectory(privateRoot)
     let formatter = DateFormatter(); formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"; formatter.timeZone = TimeZone(secondsFromGMT: 0); formatter.locale = Locale(identifier: "en_US_POSIX")
-    let output = proposed ?? privateRoot.appendingPathComponent("MagnetLink-\(suffix)-\(formatter.string(from: Date()))-\(UUID().uuidString.prefix(6))", isDirectory: true)
+    let output = proposed ?? privateRoot.appendingPathComponent("\(commonName)-\(suffix)-\(formatter.string(from: Date()))-\(UUID().uuidString.prefix(6))", isDirectory: true)
     try require(output.standardizedFileURL.path.hasPrefix(privateRoot.path + "/"), "비공개 백업은 저장소의 signing/ 아래에만 만들 수 있습니다")
     try require(!fm.fileExists(atPath: output.path), "백업 폴더가 이미 있습니다. 덮어쓰지 않습니다")
     try secureDirectory(output)
@@ -242,7 +243,7 @@ func writeCertificate(_ certificate: SecCertificate, metadata: IdentityMetadata,
 }
 /// 최초 인증서 지문만 공개 pin으로 남긴다. 이미 있으면 같은 지문인지 확인한다.
 func recordPin(_ metadata: IdentityMetadata) throws {
-    if let existing = try readPin() { try require(matches(existing, metadata), "등록된 MagnetLink 인증서와 지문이 다릅니다. 기존 인증서를 교체하지 않았습니다"); return }
+    if let existing = try readPin() { try require(matches(existing, metadata), "등록된 \(commonName) 인증서와 지문이 다릅니다. 기존 인증서를 교체하지 않았습니다"); return }
     try fm.createDirectory(at: pinURL.deletingLastPathComponent(), withIntermediateDirectories: true)
     try writeNew(publicJSON(metadata), to: pinURL, mode: 0o644)
 }
@@ -253,7 +254,7 @@ func inspectP12(_ data: Data, passphrase: String, expected: IdentityMetadata) th
     try check(SecPKCS12Import(data as CFData, options as CFDictionary, &result), "암호화 백업 검사")
     guard let items = result as? [[String: Any]], items.count == 1,
           let raw = items[0][kSecImportItemIdentity as String], CFGetTypeID(raw as CFTypeRef) == SecIdentityGetTypeID() else {
-        throw SigningFailure(message: "백업에는 MagnetLink identity 하나만 있어야 합니다")
+        throw SigningFailure(message: "백업에는 \(commonName) identity 하나만 있어야 합니다")
     }
     let identity = raw as! SecIdentity
     var certificate: SecCertificate?
@@ -261,7 +262,7 @@ func inspectP12(_ data: Data, passphrase: String, expected: IdentityMetadata) th
     guard let certificate else { throw SigningFailure(message: "백업 인증서가 없습니다") }
     try require(matches(try metadataOf(certificate), expected), "PKCS#12와 공개 인증서의 지문이 다릅니다")
     if let chain = items[0][kSecImportItemCertChain as String] as? [SecCertificate] {
-        try require(chain.count == 1, "자체 서명 MagnetLink 인증서 하나만 복원할 수 있습니다")
+        try require(chain.count == 1, "자체 서명 \(commonName) 인증서 하나만 복원할 수 있습니다")
     }
 }
 /// 인증서가 자체 서명 RSA 3072·SHA-256·codeSigning 용도인지 공개 정보만 검사한다.
@@ -278,7 +279,7 @@ func importP12(_ p12: Data, passphrase: String, into keychain: SecKeychain) thro
     try check(SecTrustedApplicationCreateFromPath("/usr/bin/codesign", &trustedApplication), "codesign 접근 권한 준비")
     guard let trustedApplication else { throw SigningFailure(message: "codesign 접근 권한을 만들지 못했습니다") }
     var access: SecAccess?
-    try check(SecAccessCreate("MagnetLink 코드 서명" as CFString, [trustedApplication] as CFArray, &access), "개인 키 접근 목록 준비")
+    try check(SecAccessCreate("\(commonName) 코드 서명" as CFString, [trustedApplication] as CFArray, &access), "개인 키 접근 목록 준비")
     guard let access else { throw SigningFailure(message: "개인 키 접근 목록을 만들지 못했습니다") }
     let passphraseRef = passphrase as CFString
     var parameters = SecItemImportExportKeyParameters()
@@ -288,7 +289,7 @@ func importP12(_ p12: Data, passphrase: String, into keychain: SecKeychain) thro
     parameters.accessRef = Unmanaged.passUnretained(access)
     var format = SecExternalFormat.formatPKCS12
     var itemType = SecExternalItemType.itemTypeAggregate
-    try check(SecItemImport(p12 as CFData, "p12" as CFString, &format, &itemType, [], &parameters, keychain, nil), "MagnetLink identity 복원")
+    try check(SecItemImport(p12 as CFData, "p12" as CFString, &format, &itemType, [], &parameters, keychain, nil), "\(commonName) identity 복원")
 }
 /// 비공개 백업의 파일 권한을 확인한다. 원본 권한은 자동으로 수정하지 않는다.
 func requirePrivateFile(_ url: URL) throws {
@@ -318,7 +319,7 @@ func installBundle(_ bundle: URL, keychainPath: String) throws -> IdentityMetada
     try inspectP12(p12, passphrase: passphrase, expected: expected)
     let keychain = try openKeychain(keychainPath)
     let existing = try findIdentities(keychain)
-    try require(existing.count <= 1 && existing.allSatisfy { matches($0.metadata, expected) }, "동일한 이름의 다른 MagnetLink 인증서가 있습니다. 삭제하거나 교체하지 않았습니다")
+    try require(existing.count <= 1 && existing.allSatisfy { matches($0.metadata, expected) }, "동일한 이름의 다른 \(commonName) 인증서가 있습니다. 삭제하거나 교체하지 않았습니다")
     if existing.isEmpty { try importP12(p12, passphrase: passphrase, into: keychain) }
     // 신뢰 변경은 공개 인증서만 넘기며 macOS의 권한 확인 창은 그대로 따른다.
     try runPublic("/usr/bin/security", ["add-trusted-cert", "-r", "trustRoot", "-p", "codeSign", "-k", keychainPath, certificateURL.path], label: "코드 서명 신뢰 설정")
@@ -337,7 +338,7 @@ func createIdentity(_ arguments: Arguments) throws -> URL? {
         try require(status.status == "ready", "기존 인증서 상태가 \(status.status)입니다. 백업으로 import해 복구해 주세요")
         return nil
     }
-    try require(existing.isEmpty, "pin이 없는 기존 MagnetLink identity가 있습니다. 새 키를 만들거나 기존 키를 삭제하지 않았습니다")
+    try require(existing.isEmpty, "pin이 없는 기존 \(commonName) identity가 있습니다. 새 키를 만들거나 기존 키를 삭제하지 않았습니다")
     var bundle = try newBundle(arguments.bundle, suffix: "new")
     let work = bundle.appendingPathComponent(".creation", isDirectory: true)
     try secureDirectory(work)
@@ -352,14 +353,14 @@ func createIdentity(_ arguments: Arguments) throws -> URL? {
     prompt=no
     x509_extensions=ext
     [dn]
-    CN=MagnetLink
+    CN=\(commonName)
     [ext]
     basicConstraints=critical,CA:false
     keyUsage=critical,digitalSignature
     extendedKeyUsage=critical,codeSigning
     """.utf8), to: config)
     try writeNew(Data((try randomPassphrase() + "\n").utf8), to: passwordURL)
-    try runPublic("/usr/bin/openssl", ["req", "-x509", "-newkey", "rsa:3072", "-sha256", "-nodes", "-days", "36500", "-config", config.path, "-keyout", key.path, "-out", pem.path], label: "MagnetLink 인증서 생성")
+    try runPublic("/usr/bin/openssl", ["req", "-x509", "-newkey", "rsa:3072", "-sha256", "-nodes", "-days", "36500", "-config", config.path, "-keyout", key.path, "-out", pem.path], label: "\(commonName) 인증서 생성")
     try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: key.path)
     let der = try runPublic("/usr/bin/openssl", ["x509", "-in", pem.path, "-outform", "DER"], label: "공개 인증서 변환")
     guard let certificate = SecCertificateCreateWithData(nil, der as CFData) else { throw SigningFailure(message: "생성한 인증서를 읽지 못했습니다") }
@@ -369,7 +370,7 @@ func createIdentity(_ arguments: Arguments) throws -> URL? {
     try runPublic("/usr/bin/openssl", ["pkcs12", "-export", "-inkey", key.path, "-in", pem.path, "-name", commonName, "-out", p12URL.path, "-passout", "file:\(passwordURL.path)"], label: "암호화 백업 생성")
     try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: p12URL.path)
     if arguments.bundle == nil {
-        let final = bundle.deletingLastPathComponent().appendingPathComponent(bundle.lastPathComponent.replacingOccurrences(of: "MagnetLink-new-", with: "MagnetLink-\(metadata.sha1.prefix(12))-"), isDirectory: true)
+        let final = bundle.deletingLastPathComponent().appendingPathComponent(bundle.lastPathComponent.replacingOccurrences(of: "\(commonName)-new-", with: "\(commonName)-\(metadata.sha1.prefix(12))-"), isDirectory: true)
         try fm.moveItem(at: bundle, to: final)
         bundle = final
     }
@@ -381,7 +382,7 @@ func createIdentity(_ arguments: Arguments) throws -> URL? {
 /// pin과 일치하는 identity 하나만 새 암호의 PKCS#12로 백업한다.
 func exportIdentity(_ arguments: Arguments) throws -> URL {
     let (status, entry) = try statusOf(arguments.keychain)
-    guard status.status == "ready", let entry else { throw SigningFailure(message: "준비된 MagnetLink identity만 내보낼 수 있습니다 (\(status.status))") }
+    guard status.status == "ready", let entry else { throw SigningFailure(message: "준비된 \(commonName) identity만 내보낼 수 있습니다 (\(status.status))") }
     let bundle = try newBundle(arguments.bundle, suffix: String(entry.metadata.sha1.prefix(12)))
     let passphrase = try randomPassphrase()
     try writeNew(Data((passphrase + "\n").utf8), to: bundle.appendingPathComponent("password.txt"))
@@ -390,7 +391,7 @@ func exportIdentity(_ arguments: Arguments) throws -> URL {
     parameters.version = UInt32(SEC_KEY_IMPORT_EXPORT_PARAMS_VERSION)
     parameters.passphrase = Unmanaged.passUnretained(passphraseRef)
     var exported: CFData?
-    try check(SecItemExport(entry.identity, .formatPKCS12, [], &parameters, &exported), "MagnetLink identity 백업")
+    try check(SecItemExport(entry.identity, .formatPKCS12, [], &parameters, &exported), "\(commonName) identity 백업")
     guard let exported else { throw SigningFailure(message: "암호화 백업 결과가 없습니다") }
     try writeNew(exported as Data, to: bundle.appendingPathComponent("identity.p12"))
     try writeCertificate(entry.certificate, metadata: entry.metadata, bundle: bundle)
@@ -421,7 +422,7 @@ func verifyBackup(_ arguments: Arguments) throws {
     for file in [certificateURL, metadataURL] { try checkFile(file, directory: false) }
     let metadata = try JSONDecoder().decode(IdentityMetadata.self, from: Data(contentsOf: metadataURL))
     try validateMetadata(metadata)
-    guard let pin = try readPin(), matches(pin, metadata) else { throw SigningFailure(message: "등록한 MagnetLink 인증서의 백업만 검증할 수 있습니다") }
+    guard let pin = try readPin(), matches(pin, metadata) else { throw SigningFailure(message: "등록한 \(commonName) 인증서의 백업만 검증할 수 있습니다") }
     guard let certificate = SecCertificateCreateWithData(nil, try Data(contentsOf: certificateURL) as CFData) else { throw SigningFailure(message: "공개 인증서가 올바르지 않습니다") }
     try require(matches(try metadataOf(certificate), metadata), "백업 인증서가 일치하지 않습니다")
     try validateCertificateProfile(certificate, url: certificateURL, metadata: metadata)
@@ -464,9 +465,9 @@ func verifyBackup(_ arguments: Arguments) throws {
 }
 /// 키체인과 인증서 생성을 건드리지 않는 정책·입출력 단위 검증이다.
 func selfTest() throws {
-    let valid = IdentityMetadata(schemaVersion: 1, commonName: "MagnetLink", sha1: String(repeating: "A", count: 40), sha256: String(repeating: "B", count: 64), notAfter: "2126-01-01T00:00:00Z")
+    let valid = IdentityMetadata(schemaVersion: 1, commonName: commonName, sha1: String(repeating: "A", count: 40), sha256: String(repeating: "B", count: 64), notAfter: "2126-01-01T00:00:00Z")
     try validateMetadata(valid)
-    let wrongName = IdentityMetadata(schemaVersion: 1, commonName: "MagnetLink Dev", sha1: valid.sha1, sha256: valid.sha256, notAfter: valid.notAfter)
+    let wrongName = IdentityMetadata(schemaVersion: 1, commonName: commonName + " Dev", sha1: valid.sha1, sha256: valid.sha256, notAfter: valid.notAfter)
     do { try validateMetadata(wrongName); throw SigningFailure(message: "정확한 CN 검증이 실패했습니다") } catch let error as SigningFailure { try require(error.message != "정확한 CN 검증이 실패했습니다", error.message) }
     try require(!matches(valid, wrongName), "서로 다른 CN을 같은 인증서로 보았습니다")
     let args = try parseArguments(["import", "--bundle", root.appendingPathComponent("test-backup").path, "--json"])
@@ -484,7 +485,7 @@ func selfTest() throws {
     try require(directoryMode == 0o700 && fileMode == 0o600, "백업 권한 검증 실패")
     do { try writeNew(Data("replacement".utf8), to: file); throw SigningFailure(message: "기존 백업을 덮어썼습니다") } catch let error as SigningFailure { try require(error.message != "기존 백업을 덮어썼습니다", error.message) }
     try require(try String(contentsOf: file, encoding: .utf8) == "public-test-fixture", "기존 백업 내용이 변경됐습니다")
-    print("PASS: signing policy, exact CN/fingerprints, argument rejection, random entropy length, private permissions, no overwrite (키체인·키 생성 없음)")
+    print("PASS: signing policy (CN=\(commonName)), exact CN/fingerprints, argument rejection, random entropy length, private permissions, no overwrite (키체인·키 생성 없음)")
 }
 
 /// 사용자 요청 명령만 실행하며 실패에 비밀 데이터나 원시 오류 객체를 포함하지 않는다.
@@ -500,16 +501,16 @@ func main() throws -> Int32 {
     case "status":
         let (status, _) = try statusOf(arguments.keychain)
         if arguments.json { FileHandle.standardOutput.write(try publicJSON(status)) }
-        else { print("MagnetLink 서명: \(status.status)\nSHA-1: \(status.sha1 ?? "미등록")\n키체인: \(status.keychain)") }
+        else { print("\(commonName) 서명: \(status.status)\nSHA-1: \(status.sha1 ?? "미등록")\n키체인: \(status.keychain)") }
         return status.status == "ready" ? 0 : 1
     case "create":
         let bundle = try createIdentity(arguments)
-        print(bundle.map { "MagnetLink identity 준비 완료. 비공개 백업 폴더: \($0.path)" } ?? "기존 MagnetLink identity가 준비되어 있습니다")
-    case "export": print("MagnetLink 비공개 백업 완료: \(try exportIdentity(arguments).path)")
+        print(bundle.map { "\(commonName) identity 준비 완료. 비공개 백업 폴더: \($0.path)" } ?? "기존 \(commonName) identity가 준비되어 있습니다")
+    case "export": print("\(commonName) 비공개 백업 완료: \(try exportIdentity(arguments).path)")
     case "verify-backup": try verifyBackup(arguments)
     case "import":
         _ = try installBundle(arguments.bundle!, keychainPath: arguments.keychain)
-        print("MagnetLink identity 복원 완료. 다른 인증서는 변경하지 않았습니다")
+        print("\(commonName) identity 복원 완료. 다른 인증서는 변경하지 않았습니다")
     default: throw SigningFailure(message: "지원하지 않는 명령입니다")
     }
     return 0

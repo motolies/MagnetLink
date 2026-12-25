@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { cleanArtifacts } from "./artifacts.mjs";
-import { publish } from "./release.mjs";
+import { finalizeRelease } from "./release.mjs";
 
 // 실제 캐시나 인증서에 접근하지 않도록 테스트마다 별도 폴더를 구성한다.
 function fixture(t) {
@@ -37,7 +37,7 @@ test("미리보기는 보존하고 게시 성공 후에는 지정된 Cargo 출�
 	const output = path.join(root, "release/v0.1.1");
 	cleanArtifacts({ root, dryRun: true });
 	assert(caches.every((dir) => fs.existsSync(dir)));
-	publish(stage, output, false, () => cleanArtifacts({ root }));
+	finalizeRelease(stage, output, false, () => cleanArtifacts({ root }));
 	assert(caches.every((dir) => !fs.existsSync(dir)));
 	assert([...protectedDirs, output].every((dir) => fs.existsSync(dir)));
 });
@@ -60,13 +60,13 @@ test("게시 실패와 보존 옵션에서는 정리하지 않고 정리 실패�
 	const warn = t.mock.method(console, "warn", () => {});
 	const output = path.join(root, "output");
 	assert.throws(
-		() => publish(path.join(root, "missing"), output, false, clean),
+		() => finalizeRelease(path.join(root, "missing"), output, false, clean),
 		/ENOENT/,
 	);
-	publish(profile("stage"), output, true, clean);
+	finalizeRelease(profile("stage"), output, true, clean);
 	assert.equal(clean.mock.callCount(), 0);
 	const next = path.join(root, "next");
-	publish(profile("new"), next, false, clean);
+	finalizeRelease(profile("new"), next, false, clean);
 	assert(fs.existsSync(next));
 	assert.equal(warn.mock.callCount(), 1);
 });
